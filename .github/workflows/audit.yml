@@ -12,25 +12,29 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install Playwright
         run: |
+          npm init -y
           npm install playwright
           npx playwright install --with-deps chromium
 
       - name: Inspect public frontend
         run: |
           mkdir -p audit
+
           cat > audit.js <<'JS'
           const { chromium } = require('playwright');
           const fs = require('fs');
 
           (async () => {
-            const browser = await chromium.launch({ headless: true });
+            const browser = await chromium.launch({
+              headless: true
+            });
 
             const report = [];
 
@@ -40,11 +44,13 @@ jobs:
                 deviceScaleFactor: 1
               });
 
-              // منع طلبات البيانات والعمليات الخلفية.
               await page.route('**/*', route => {
                 const type = route.request().resourceType();
 
-                if (['xhr', 'fetch', 'websocket', 'eventsource'].includes(type)) {
+                if (
+                  ['xhr', 'fetch', 'websocket', 'eventsource']
+                    .includes(type)
+                ) {
                   return route.abort();
                 }
 
@@ -53,7 +59,10 @@ jobs:
 
               await page.goto(
                 'https://13-140-220-177.sslip.io/',
-                { waitUntil: 'domcontentloaded', timeout: 60000 }
+                {
+                  waitUntil: 'domcontentloaded',
+                  timeout: 60000
+                }
               );
 
               await page.waitForTimeout(8000);
@@ -122,7 +131,7 @@ jobs:
 
       - name: Upload audit results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gift-rental-ui-audit
           path: audit/
