@@ -1,0 +1,130 @@
+
+name: Gift Rental UI Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright
+        run: |
+          npm install playwright
+          npx playwright install --with-deps chromium
+
+      - name: Inspect public frontend
+        run: |
+          mkdir -p audit
+          cat > audit.js <<'JS'
+          const { chromium } = require('playwright');
+          const fs = require('fs');
+
+          (async () => {
+            const browser = await chromium.launch({ headless: true });
+
+            const report = [];
+
+            async function inspect(name, viewport) {
+              const page = await browser.newPage({
+                viewport,
+                deviceScaleFactor: 1
+              });
+
+              // منع طلبات البيانات والعمليات الخلفية.
+              await page.route('**/*', route => {
+                const type = route.request().resourceType();
+
+                if (['xhr', 'fetch', 'websocket', 'eventsource'].includes(type)) {
+                  return route.abort();
+                }
+
+                return route.continue();
+              });
+
+              await page.goto(
+                'https://13-140-220-177.sslip.io/',
+                { waitUntil: 'domcontentloaded', timeout: 60000 }
+              );
+
+              await page.waitForTimeout(8000);
+
+              await page.screenshot({
+                path: `audit/${name}.png`,
+                fullPage: true
+              });
+
+              const data = await page.evaluate(() => ({
+                title: document.title,
+                direction: document.documentElement.dir,
+                language: document.documentElement.lang,
+                text: document.body.innerText.slice(0, 15000),
+
+                buttons: [...document.querySelectorAll('button')]
+                  .filter(e => e.getClientRects().length)
+                  .map(e => e.innerText.trim())
+                  .filter(Boolean),
+
+                links: [...document.querySelectorAll('a')]
+                  .filter(e => e.getClientRects().length)
+                  .map(e => ({
+                    text: e.innerText.trim(),
+                    href: e.getAttribute('href')
+                  })),
+
+                images: [...document.images].map(e => ({
+                  src: e.getAttribute('src'),
+                  alt: e.alt,
+                  loaded: e.complete && e.naturalWidth > 0
+                }))
+              }));
+
+              report.push({
+                viewport: name,
+                ...data
+              });
+
+              await page.close();
+            }
+
+            await inspect('mobile', {
+              width: 390,
+              height: 844
+            });
+
+            await inspect('desktop', {
+              width: 1440,
+              height: 1000
+            });
+
+            fs.writeFileSync(
+              'audit/report.json',
+              JSON.stringify(report, null, 2)
+            );
+
+            await browser.close();
+          })().catch(error => {
+            console.error(error);
+            process.exit(1);
+          });
+          JS
+
+          node audit.js
+
+      - name: Upload audit results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gift-rental-ui-audit
+          path: audit/
+          if-no-files-found: warn
+          retention-days: 7
