@@ -1,0 +1,7 @@
+{
+  "name": "gift-rental-deep-audit",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {"audit": "node audit.mjs"},
+  "dependencies": {"playwright": "^1.58.0"}
+}
