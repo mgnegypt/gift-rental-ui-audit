@@ -1,139 +1,44 @@
-
-name: Gift Rental UI Audit
+name: Deep public website audit
 
 on:
   workflow_dispatch:
+    inputs:
+      target_url:
+        description: Public website URL
+        required: true
+        default: https://13-140-220-177.sslip.io/
+      max_pages:
+        description: Maximum internal pages to inspect
+        required: true
+        default: '35'
 
 permissions:
   contents: read
 
 jobs:
-  inspect:
+  audit:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 25
     steps:
+      - name: Checkout
+        uses: actions/checkout@v6
       - name: Setup Node.js 24
         uses: actions/setup-node@v7
         with:
           node-version: 24
-
-      - name: Install Playwright
-        run: |
-          npm init -y
-          npm install playwright
-          npx playwright install --with-deps chromium
-
-      - name: Inspect public frontend
-        run: |
-          mkdir -p audit
-
-          cat > audit.js <<'JS'
-          const { chromium } = require('playwright');
-          const fs = require('fs');
-
-          (async () => {
-            const browser = await chromium.launch({
-              headless: true
-            });
-
-            const report = [];
-
-            async function inspect(name, viewport) {
-              const page = await browser.newPage({
-                viewport,
-                deviceScaleFactor: 1
-              });
-
-              await page.route('**/*', route => {
-                const type = route.request().resourceType();
-
-                if (
-                  ['xhr', 'fetch', 'websocket', 'eventsource']
-                    .includes(type)
-                ) {
-                  return route.abort();
-                }
-
-                return route.continue();
-              });
-
-              await page.goto(
-                'https://13-140-220-177.sslip.io/',
-                {
-                  waitUntil: 'domcontentloaded',
-                  timeout: 60000
-                }
-              );
-
-              await page.waitForTimeout(8000);
-
-              await page.screenshot({
-                path: `audit/${name}.png`,
-                fullPage: true
-              });
-
-              const data = await page.evaluate(() => ({
-                title: document.title,
-                direction: document.documentElement.dir,
-                language: document.documentElement.lang,
-                text: document.body.innerText.slice(0, 15000),
-
-                buttons: [...document.querySelectorAll('button')]
-                  .filter(e => e.getClientRects().length)
-                  .map(e => e.innerText.trim())
-                  .filter(Boolean),
-
-                links: [...document.querySelectorAll('a')]
-                  .filter(e => e.getClientRects().length)
-                  .map(e => ({
-                    text: e.innerText.trim(),
-                    href: e.getAttribute('href')
-                  })),
-
-                images: [...document.images].map(e => ({
-                  src: e.getAttribute('src'),
-                  alt: e.alt,
-                  loaded: e.complete && e.naturalWidth > 0
-                }))
-              }));
-
-              report.push({
-                viewport: name,
-                ...data
-              });
-
-              await page.close();
-            }
-
-            await inspect('mobile', {
-              width: 390,
-              height: 844
-            });
-
-            await inspect('desktop', {
-              width: 1440,
-              height: 1000
-            });
-
-            fs.writeFileSync(
-              'audit/report.json',
-              JSON.stringify(report, null, 2)
-            );
-
-            await browser.close();
-          })().catch(error => {
-            console.error(error);
-            process.exit(1);
-          });
-          JS
-
-          node audit.js
-
+      - name: Install dependencies
+        run: npm install
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run read-only audit
+        env:
+          TARGET_URL: ${{ inputs.target_url }}
+          MAX_PAGES: ${{ inputs.max_pages }}
+        run: npm run audit
       - name: Upload audit results
-        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: gift-rental-ui-audit
-          path: audit/
-          if-no-files-found: warn
-          retention-days: 7
+          name: gift-rental-deep-audit
+          path: audit-output/
+          if-no-files-found: error
+          retention-days: 14
